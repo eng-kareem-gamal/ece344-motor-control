@@ -474,7 +474,8 @@
       <span>Zoom</span>
       <input type="range" id="zoom" min="14" max="42" value="27" />
       <button class="ui-btn" id="reset">Reset view</button>
-      <button class="ui-btn primary" id="btn-connect">Connect ESP8266 (USB)</button>
+      <button class="ui-btn primary" id="btn-wifi">Connect Wi-Fi (ESP8266)</button>
+      <button class="ui-btn" id="btn-connect">USB</button>
       <button class="ui-btn" id="btn-schematic">Schematic</button>
       <button class="ui-btn" id="btn-team">Team Members</button>
     </div>
@@ -577,7 +578,7 @@
             <button class="ui-btn" id="btn-copy" style="padding:4px 12px;font-size:12px;">Copy Code</button>
           </div>
           <pre class="code-area" id="codeBox"></pre>
-          <div class="serial-log" id="serialLog">Ready. Connect ESP8266 via USB (Chrome/Edge) for live hardware sync, or click any button for real-time Digital Twin simulation.</div>
+          <div class="serial-log" id="serialLog">Ready. Connect to ESP8266 Wi-Fi (SSID: ECE344_Motor_Control | Pass: 12345678) and click Connect Wi-Fi, or click any button for Digital Twin simulation.</div>
         </section>
       </div>
     </div>
@@ -975,7 +976,7 @@ float wRef = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
 
     let activeExpKey = 'POS_PD', activeCustomAngle = 90;
     let traceData = [], currentSimRef = [], simTimer = null;
-    let isHardwareConnected = false, serialPort = null, serialWriter = null, serialReader = null;
+    let isHardwareConnected = false, connType = 'none', wifiBaseUrl = '', wifiPollTimer = null, wifiPollBusy = false, serialPort = null, serialWriter = null, serialReader = null;
 
     function computeNonlinear(expKey, customDeg = 90) {
       const exp = EXPERIMENTS[expKey];
@@ -1177,35 +1178,116 @@ float wRef = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
     }
 
     /* ========================================================================
-     * 5. WEB SERIAL API (Live Hardware Sync) + DIGITAL TWIN RUNNER
+     * 5. WI-FI (192.168.4.1) + WEB SERIAL API + DIGITAL TWIN RUNNER
      * ======================================================================== */
+    async function connectWiFi() {
+      if (connType === 'wifi') {
+        disconnectWiFi();
+        return;
+      }
+      const ip = prompt('Enter ESP8266 IP (default AP IP is 192.168.4.1):', '192.168.4.1');
+      if (!ip) return;
+      const cleanIp = ip.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+      const scheme = 'http' + '://';
+      wifiBaseUrl = scheme + cleanIp;
+      logMsg('[Wi-Fi] Connecting to ESP8266 at ' + cleanIp + '...');
+      try {
+        const res = await fetch(wifiBaseUrl + '/api/ping', { cache: 'no-store' });
+        const txt = (await res.text()).trim();
+        if (!txt.includes('PONG')) throw new Error('Unexpected reply: ' + txt);
+        isHardwareConnected = true;
+        connType = 'wifi';
+        document.getElementById('connDot').classList.add('live');
+        document.getElementById('connLabel').textContent = 'ESP8266 Wi-Fi Live (' + cleanIp + ')';
+        const btn = document.getElementById('btn-wifi');
+        btn.textContent = 'Wi-Fi Connected (' + cleanIp + ')';
+        btn.classList.remove('primary'); btn.classList.add('connected');
+        logMsg('[Wi-Fi] Connected! Ready to control motor wirelessly.');
+        startWifiPolling();
+      } catch (e) {
+        logMsg('[Wi-Fi] Error: ' + e.message);
+        if (window.location.protocol === 'https:') {
+          alert('Browser blocked Wi-Fi HTTP from HTTPS page.\n\nFix (pick one):\n1) Open the local index.html file directly from Downloads\\ECE344_Bonus_WebApp (works 100% offline with zero internet!)\n2) Or in Chrome: click the lock/settings icon next to the URL -> Site Settings -> Insecure content -> Allow.');
+        } else {
+          alert('Could not reach ESP8266 at ' + cleanIp + '.\nMake sure your laptop Wi-Fi is connected to: ECE344_Motor_Control (Pass: 12345678).');
+        }
+      }
+    }
+
+    function disconnectWiFi() {
+      if (wifiPollTimer) { clearInterval(wifiPollTimer); wifiPollTimer = null; }
+      isHardwareConnected = false;
+      connType = 'none';
+      document.getElementById('connDot').classList.remove('live');
+      document.getElementById('connLabel').textContent = 'Simulation Mode (Offline)';
+      const btn = document.getElementById('btn-wifi');
+      btn.textContent = 'Connect Wi-Fi (ESP8266)';
+      btn.classList.remove('connected'); btn.classList.add('primary');
+      logMsg('[Wi-Fi] Disconnected.');
+    }
+
+    function startWifiPolling() {
+      if (wifiPollTimer) clearInterval(wifiPollTimer);
+      let failCount = 0;
+      wifiPollTimer = setInterval(async () => {
+        if (connType !== 'wifi' || wifiPollBusy) return;
+        wifiPollBusy = true;
+        try {
+          const r = await fetch(wifiBaseUrl + '/api/poll', { cache: 'no-store' });
+          const text = await r.text();
+          failCount = 0;
+          text.split('\n').forEach(l => {
+            const line = l.trim();
+            if (line) onSerialLine(line);
+          });
+        } catch (err) {
+          failCount++;
+          if (failCount >= 15) {
+            logMsg('[Wi-Fi] Connection lost.');
+            disconnectWiFi();
+          }
+        } finally {
+          wifiPollBusy = false;
+        }
+      }, 100);
+    }
+
     async function connectUSB() {
       if (!('serial' in navigator)) {
         alert('Web Serial requires Google Chrome or Microsoft Edge on Desktop.');
         return;
       }
       try {
+        if (connType === 'wifi') disconnectWiFi();
         serialPort = await navigator.serial.requestPort();
         await serialPort.open({ baudRate: 115200 });
         serialWriter = serialPort.writable.getWriter();
         isHardwareConnected = true;
+        connType = 'usb';
         document.getElementById('connDot').classList.add('live');
-        document.getElementById('connLabel').textContent = 'ESP8266 Connected (Live HW)';
+        document.getElementById('connLabel').textContent = 'ESP8266 Connected (USB)';
         const btn = document.getElementById('btn-connect');
-        btn.textContent = 'ESP8266 Connected';
-        btn.classList.remove('primary'); btn.classList.add('connected');
+        btn.textContent = 'USB Connected';
+        btn.classList.add('connected');
         logMsg('[USB] Connected to ESP8266 @ 115200 baud.');
         readLoop();
-        sendSerial('PING');
+        sendCommand('PING');
       } catch (e) {
         logMsg('[USB] Cancelled/Error: ' + e.message);
       }
     }
 
-    async function sendSerial(txt) {
-      if (!serialWriter) return;
-      await serialWriter.write(new TextEncoder().encode(txt + '\n'));
+    async function sendCommand(txt) {
       logMsg('>> ' + txt);
+      if (connType === 'wifi') {
+        try {
+          await fetch(wifiBaseUrl + '/api/cmd?c=' + encodeURIComponent(txt), { cache: 'no-store' });
+        } catch (e) {
+          logMsg('[Wi-Fi] Send failed: ' + e.message);
+        }
+      } else if (connType === 'usb' && serialWriter) {
+        await serialWriter.write(new TextEncoder().encode(txt + '\n'));
+      }
     }
 
     async function readLoop() {
@@ -1224,17 +1306,26 @@ float wRef = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
         }
       } catch (e) {
         isHardwareConnected = false;
+        connType = 'none';
         document.getElementById('connDot').classList.remove('live');
-        document.getElementById('connLabel').textContent = 'Simulation Mode (No USB)';
+        document.getElementById('connLabel').textContent = 'Simulation Mode (Offline)';
         const btn = document.getElementById('btn-connect');
-        btn.textContent = 'Connect ESP8266 (USB)';
-        btn.classList.remove('connected'); btn.classList.add('primary');
+        btn.textContent = 'USB';
+        btn.classList.remove('connected');
         logMsg('[USB] Disconnected.');
       }
     }
 
     function onSerialLine(line) {
       if (!line) return;
+      if (line.startsWith('IDLE,')) {
+        const a = line.split(',');
+        if (a.length >= 3) {
+          currentWheelDeg = +a[1];
+          document.getElementById('hudAngle').textContent = (+a[1]).toFixed(1) + '°';
+        }
+        return;
+      }
       if (line.startsWith('DATA,')) {
         const a = line.split(',');
         if (a.length < 7) return;
@@ -1275,14 +1366,14 @@ float wRef = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
       if (!exp.isSpeed) currentTargetDeg = (expKey === 'CUSTOM_POS') ? customDeg : 90;
 
       if (isHardwareConnected) {
-        document.getElementById('runState').textContent = 'RUNNING ON ESP8266';
+        document.getElementById('runState').textContent = 'RUNNING ON ESP8266 (' + connType.toUpperCase() + ')';
         document.getElementById('metricsSource').textContent = 'Live ESP8266 Stream...';
         document.getElementById('statusNote').textContent = 'Running live on ESP8266 hardware! 3D wheel is synchronized in real time with the physical encoder.';
-        sendSerial((expKey === 'CUSTOM_POS') ? `RUN:CUSTOM_POS:${customDeg}` : exp.cmd);
+        sendCommand((expKey === 'CUSTOM_POS') ? `RUN:CUSTOM_POS:${customDeg}` : exp.cmd);
       } else {
         document.getElementById('runState').textContent = 'SIMULATING';
         document.getElementById('metricsSource').textContent = 'Nonlinear Digital Twin';
-        document.getElementById('statusNote').textContent = 'Running real-time Nonlinear MATLAB Digital Twin (connect ESP8266 via USB to drive physical hardware simultaneously).';
+        document.getElementById('statusNote').textContent = 'Running real-time Nonlinear MATLAB Digital Twin (connect ESP8266 via Wi-Fi or USB to drive physical hardware).';
         logMsg('[SIM] Started ' + title);
         let i = 0;
         simTimer = setInterval(() => {
@@ -1308,17 +1399,18 @@ float wRef = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
     drawPlots();
     document.querySelectorAll('.exp-btn').forEach(b => b.onclick = () => runExperiment(b.dataset.exp));
     document.querySelectorAll('.angle-btn').forEach(b => b.onclick = () => runExperiment('CUSTOM_POS', +b.dataset.angle));
+    document.getElementById('btn-wifi').onclick = connectWiFi;
     document.getElementById('btn-connect').onclick = connectUSB;
     document.getElementById('btn-stop').onclick = () => {
       if (simTimer) { clearInterval(simTimer); simTimer = null; }
       document.getElementById('runState').textContent = 'STOPPED';
-      if (isHardwareConnected) sendSerial('STOP');
+      if (isHardwareConnected) sendCommand('STOP');
       logMsg('[STOP] Motor halted.');
     };
     document.getElementById('btn-zero').onclick = () => {
       currentWheelDeg = 0;
       document.getElementById('hudAngle').textContent = '0.0°';
-      if (isHardwareConnected) sendSerial('ZERO');
+      if (isHardwareConnected) sendCommand('ZERO');
       logMsg('[ZERO] Encoder zeroed.');
     };
     document.getElementById('btn-copy').onclick = () => {
