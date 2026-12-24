@@ -1,0 +1,1333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ECE344 Control Systems — 3D Wiring &amp; Live ESP8266 Bench</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+      --radius: 8px;
+      --surface-0: #f6f6f6;
+      --surface-1: #ffffff;
+      --surface-2: #f4f4f5;
+      --surface-card: #fafafa;
+      --text-primary: #1a1a1a;
+      --text-secondary: #666666;
+      --text-muted: #878787;
+      --border: rgba(0, 0, 0, 0.10);
+      --border-strong: rgba(0, 0, 0, 0.20);
+      --ghost-hover: rgba(0, 0, 0, 0.05);
+      --accent: #378ADD;
+      --gold: #f5b342;
+      --green: #10a122;
+      --red: #E24B4A;
+      --purple: #7F77DD;
+      --sh-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+      --sh-md: 0 6px 16px rgba(0, 0, 0, 0.10);
+      --sh-lg: 0 24px 64px rgba(0, 0, 0, 0.45);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --surface-0: #0b0b0b;
+        --surface-1: #191919;
+        --surface-2: #1f1f1f;
+        --surface-card: #161616;
+        --text-primary: #efefef;
+        --text-secondary: #9c9c9c;
+        --text-muted: #737373;
+        --border: rgba(255, 255, 255, 0.09);
+        --border-strong: rgba(255, 255, 255, 0.20);
+        --ghost-hover: rgba(255, 255, 255, 0.075);
+        --sh-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+        --sh-md: 0 6px 16px rgba(0, 0, 0, 0.5);
+        --sh-lg: 0 24px 64px rgba(0, 0, 0, 0.7);
+      }
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--surface-1);
+      color: var(--text-primary);
+      padding: 16px;
+      line-height: 1.45;
+    }
+    input, button { font-family: inherit; }
+
+    .container {
+      max-width: 1460px;
+      margin: 0 auto;
+    }
+
+    /* 3D Viewport Wrapper — exact original feel */
+    #wrap {
+      width: 100%;
+      height: 480px;
+      position: relative;
+      touch-action: none;
+      cursor: grab;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    #wrap canvas { display: block; width: 100%; height: 100%; }
+
+    /* Minimal Live Telemetry HUD overlaid cleanly on top of 3D canvas */
+    .hud-overlay {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+      flex-wrap: wrap;
+      z-index: 5;
+    }
+    .hud-pill {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+      box-shadow: var(--sh-sm);
+    }
+    .hud-item { display: flex; flex-direction: column; }
+    .hud-k { font-size: 10.5px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
+    .hud-v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+    .hud-v.accent { color: var(--accent); }
+    .hud-v.gold { color: var(--gold); }
+    .hud-v.green { color: var(--green); }
+
+    .conn-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--gold);
+      display: inline-block;
+      margin-right: 6px;
+    }
+    .conn-dot.live { background: #32d74b; box-shadow: 0 0 8px #32d74b; }
+
+    /* Legend & Original Control Bar */
+    #legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+      margin: 10px 0 8px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .leg-item { display: flex; align-items: center; gap: 6px; }
+    .leg-bar { width: 18px; height: 4px; border-radius: 2px; border: 0.5px solid var(--border-strong); }
+
+    #ctrl {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    #ctrl label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      background: var(--border-strong);
+      border-radius: 2px;
+      outline: none;
+      flex: 1;
+      min-width: 110px;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px; height: 16px; border-radius: 50%;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      cursor: pointer;
+    }
+
+    .ui-btn {
+      padding: 8px 16px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-primary);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      cursor: pointer;
+      box-shadow: var(--sh-sm);
+      transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .ui-btn:hover { background: var(--ghost-hover); border-color: var(--border-strong); box-shadow: var(--sh-md); }
+    .ui-btn:active { transform: scale(0.97); }
+    .ui-btn.primary { border-color: var(--accent); color: var(--accent); }
+    .ui-btn.connected { border-color: #32d74b; color: #32d74b; }
+    .ui-btn.danger { border-color: var(--red); color: var(--red); }
+
+    /* Main Control & Telemetry Dashboard Below 3D Scene (Same Minimalist Theme) */
+    .dash-grid {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 16px;
+      margin-top: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1020px) {
+      .dash-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: var(--sh-sm);
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-head h3 {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: 0.01em;
+    }
+    .panel-sub {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    /* Experiment Buttons */
+    .group-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--text-secondary);
+      margin: 12px 0 6px;
+    }
+    .group-title:first-child { margin-top: 0; }
+
+    .exp-btn {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      margin-bottom: 7px;
+      border-radius: 10px;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .exp-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--ghost-hover);
+      transform: translateX(2px);
+    }
+    .exp-btn.active {
+      border-color: var(--gold);
+      box-shadow: inset 3px 0 0 var(--gold);
+      background: color-mix(in srgb, var(--gold) 10%, var(--surface-card));
+    }
+    .exp-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .exp-name { font-size: 13px; font-weight: 600; }
+    .exp-badge {
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--ghost-hover);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .exp-btn.active .exp-badge { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, transparent); }
+    .exp-desc { font-size: 11.5px; color: var(--text-secondary); }
+
+    .angle-row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .angle-btn {
+      padding: 7px 4px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 8px;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .angle-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+    .safety-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Right Side Stack: Plots + Results + Code */
+    .right-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .plots-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 760px) { .plots-grid { grid-template-columns: 1fr; } }
+    canvas.plot {
+      width: 100%;
+      height: 205px;
+      display: block;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .results-row {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+    }
+    @media (max-width: 900px) { .results-row { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 520px) { .results-row { grid-template-columns: repeat(2, 1fr); } }
+    .stat-card {
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+    }
+    .stat-k { font-size: 11px; color: var(--text-secondary); }
+    .stat-v { font-size: 16px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+    .stat-s { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+
+    .status-note {
+      margin-bottom: 10px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      background: var(--surface-card);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .code-area {
+      background: var(--surface-0);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-primary);
+      overflow-x: auto;
+      white-space: pre;
+    }
+    .serial-log {
+      margin-top: 8px;
+      background: var(--surface-0);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      height: 68px;
+      overflow-y: auto;
+    }
+
+    /* Original Modals (Schematic & Team Members with exact GTA-gold animation) */
+    #ov {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+      background: rgba(0, 0, 0, 0.75);
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+    #ov.open { opacity: 1; pointer-events: auto; }
+    #ov-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--sh-lg);
+      padding: 20px;
+      width: auto; max-width: 95vw; max-height: 90vh; max-height: 90dvh;
+      overflow-y: auto; position: relative; color: var(--text-primary);
+      transform: scale(0.88) translateY(12px);
+      transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.4, 1);
+    }
+    #ov.open #ov-box { transform: scale(1) translateY(0); }
+    #ov-x {
+      position: absolute; top: 10px; right: 10px;
+      width: 34px; height: 34px; border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text-primary);
+      font-size: 16px; line-height: 1; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; z-index: 10;
+    }
+    #ov-x:hover { background: var(--ghost-hover); }
+    .ov-view { display: none; }
+    .ov-view.show { display: block; }
+    .ov-img {
+      display: block; width: 100%; height: auto; max-height: 60vh;
+      object-fit: contain; border-radius: 10px; margin: 0 auto; background: var(--surface-0);
+    }
+    .ov-view.show .ov-img { animation: imgIn 0.6s cubic-bezier(0.2, 0.9, 0.4, 1) both 0.1s; }
+    @keyframes imgIn { from { opacity: 0; transform: scale(1.06); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+    .ov-miss { display: none; padding: 30px; text-align: center; color: var(--text-secondary); font-size: 14px; }
+
+    .team-table { width: 100%; margin-top: 20px; border-collapse: collapse; color: var(--text-primary); font-size: 15px; }
+    .team-table caption { caption-side: top; text-align: left; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-secondary); padding-bottom: 8px; }
+    .team-table td { padding: 10px 16px; border-bottom: 1px solid var(--border); position: relative; transition: all 0.18s cubic-bezier(0.2, 0.9, 0.4, 1); }
+    .team-table tr:last-child td { border-bottom: none; }
+    .team-table td:first-child { width: 40px; color: var(--text-secondary); }
+    @media (hover: hover) {
+      .team-table tr:hover td {
+        background: linear-gradient(90deg, rgba(245, 179, 66, 0.18), transparent);
+        color: var(--gold); font-weight: 600; padding-left: 24px;
+        text-shadow: 0 0 10px rgba(245, 179, 66, 0.45);
+      }
+      .team-table tr:hover td:first-child { color: var(--gold); }
+      .team-table tr:hover td:first-child::before {
+        content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+        background: var(--gold); box-shadow: 0 0 12px var(--gold);
+      }
+    }
+    .ov-view.show .team-table tr { animation: rowIn 0.4s ease both; }
+    .ov-view.show .team-table tr:nth-child(1) { animation-delay: 0.30s; }
+    .ov-view.show .team-table tr:nth-child(2) { animation-delay: 0.37s; }
+    .ov-view.show .team-table tr:nth-child(3) { animation-delay: 0.44s; }
+    .ov-view.show .team-table tr:nth-child(4) { animation-delay: 0.51s; }
+    .ov-view.show .team-table tr:nth-child(5) { animation-delay: 0.58s; }
+    @keyframes rowIn { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- 3D VIEWPORT (Exact Original Three.js Scene + Mounted Marked Wheel) -->
+    <div id="wrap">
+      <div class="hud-overlay">
+        <div class="hud-pill">
+          <div class="hud-item">
+            <span class="hud-k">Wheel Angle</span>
+            <span class="hud-v accent" id="hudAngle">0.0°</span>
+          </div>
+          <div class="hud-item">
+            <span class="hud-k">Target</span>
+            <span class="hud-v green" id="hudTarget">90.0°</span>
+          </div>
+          <div class="hud-item">
+            <span class="hud-k">Speed ω</span>
+            <span class="hud-v" id="hudSpeed">0.00 rad/s</span>
+          </div>
+          <div class="hud-item">
+            <span class="hud-k">Voltage u(t)</span>
+            <span class="hud-v gold" id="hudVolt">0.00 V</span>
+          </div>
+          <div class="hud-item">
+            <span class="hud-k">Time</span>
+            <span class="hud-v" id="hudTime">0.00 s</span>
+          </div>
+        </div>
+        <div class="hud-pill">
+          <span style="font-size:12px;font-weight:600;">
+            <span class="conn-dot" id="connDot"></span>
+            <span id="connLabel">Simulation Mode (No USB)</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ORIGINAL LEGEND -->
+    <div id="legend"></div>
+
+    <!-- ORIGINAL CONTROL BAR + CONNECT ESP8266 -->
+    <div id="ctrl">
+      <label><input type="checkbox" id="auto" /> Auto-rotate</label>
+      <span>Zoom</span>
+      <input type="range" id="zoom" min="14" max="42" value="27" />
+      <button class="ui-btn" id="reset">Reset view</button>
+      <button class="ui-btn primary" id="btn-connect">Connect ESP8266 (USB)</button>
+      <button class="ui-btn" id="btn-schematic">Schematic</button>
+      <button class="ui-btn" id="btn-team">Team Members</button>
+    </div>
+
+    <!-- ORGANIZED CONTROL BENCH, LIVE CHARTS, RESULTS & CODE -->
+    <div class="dash-grid">
+      <!-- LEFT: Experiment Buttons -->
+      <section class="panel">
+        <div class="panel-head">
+          <h3>ESP8266 Control Experiments</h3>
+          <span class="panel-sub" id="runState">IDLE</span>
+        </div>
+
+        <div class="group-title">R2 — Open-Loop Identification</div>
+        <button class="exp-btn" data-exp="OPEN_LOOP">
+          <div class="exp-top"><span class="exp-name">1. Open-Loop Step (12 V)</span><span class="exp-badge">R2</span></div>
+          <span class="exp-desc">+12 V for 2.5 s then 0 V spin-down (K = 0.5637, τ = 0.0957 s).</span>
+        </button>
+
+        <div class="group-title">R5 &amp; R6 — Inner Speed Loop (4.0 rad/s)</div>
+        <button class="exp-btn" data-exp="SPEED_P">
+          <div class="exp-top"><span class="exp-name">2. Speed Control: P-Only</span><span class="exp-badge">Kp = 2.2</span></div>
+          <span class="exp-desc">Demonstrates steady-state speed error (~45–50%) without integral term.</span>
+        </button>
+        <button class="exp-btn" data-exp="SPEED_PI">
+          <div class="exp-top"><span class="exp-name">3. Speed Control: PI + Anti-Windup</span><span class="exp-badge">Ki = 23</span></div>
+          <span class="exp-desc">Eliminates steady-state speed error (ess ≈ 0 rad/s).</span>
+        </button>
+
+        <div class="group-title">R6 &amp; R7 — Outer Cascade Position Control</div>
+        <button class="exp-btn" data-exp="POS_P">
+          <div class="exp-top"><span class="exp-name">4. Position Step (90°): P + PI</span><span class="exp-badge">Baseline</span></div>
+          <span class="exp-desc">Outer P (Kp = 6.0) + inner PI; shows overshoot before D-damping.</span>
+        </button>
+        <button class="exp-btn active" data-exp="POS_PD">
+          <div class="exp-top"><span class="exp-name">5. Position Step (90°): PD + PI</span><span class="exp-badge">Final</span></div>
+          <span class="exp-desc">Final cascade controller (Kp = 6.0, Kd = 0.25): 0% overshoot.</span>
+        </button>
+        <button class="exp-btn" data-exp="POS_RAMP">
+          <div class="exp-top"><span class="exp-name">6. Position Ramp (30°/s): PD + PI</span><span class="exp-badge">Ramp</span></div>
+          <span class="exp-desc">Constant-velocity tracking 0° → 150° over 5 s (ess ≈ 5.0°).</span>
+        </button>
+        <button class="exp-btn" data-exp="POS_DIST">
+          <div class="exp-top"><span class="exp-name">7. Disturbance Rejection (-8 V Load)</span><span class="exp-badge">R7</span></div>
+          <span class="exp-desc">Holds 90° against -8 V load applied from t = 3.5 s to 7.5 s.</span>
+        </button>
+
+        <div class="group-title">Quick Azimuth Angle (PD + PI)</div>
+        <div class="angle-row">
+          <button class="angle-btn" data-angle="0">0°</button>
+          <button class="angle-btn" data-angle="45">45°</button>
+          <button class="angle-btn" data-angle="90">90°</button>
+          <button class="angle-btn" data-angle="180">180°</button>
+          <button class="angle-btn" data-angle="-90">-90°</button>
+        </div>
+
+        <div class="safety-grid">
+          <button class="ui-btn" id="btn-zero">Zero Encoder</button>
+          <button class="ui-btn danger" id="btn-stop">STOP Motor</button>
+        </div>
+      </section>
+
+      <!-- RIGHT: Live Plots + Final Results + Active Code -->
+      <div class="right-stack">
+        <!-- Live Charts -->
+        <section class="panel">
+          <div class="panel-head">
+            <h3 id="plotTitle">Live Response &amp; Control Effort — Position Step (PD + PI)</h3>
+            <span class="panel-sub" id="plotLegend">Blue: Response • Green: Target • Gold: Sim Ref</span>
+          </div>
+          <div class="plots-grid">
+            <canvas id="plotResponse" class="plot"></canvas>
+            <canvas id="plotVoltage" class="plot"></canvas>
+          </div>
+        </section>
+
+        <!-- Final Results -->
+        <section class="panel">
+          <div class="panel-head">
+            <h3>Final Performance Results</h3>
+            <span class="panel-sub" id="metricsSource">Ready</span>
+          </div>
+          <div class="status-note" id="statusNote">
+            Click any experiment button to view its ESP8266 code and run synchronized 3D wheel simulation + live hardware telemetry.
+          </div>
+          <div class="results-row">
+            <div class="stat-card"><div class="stat-k">Overshoot (OS)</div><div class="stat-v" id="mOS">—</div><div class="stat-s">Spec ≤ 10%</div></div>
+            <div class="stat-card"><div class="stat-k">Settling Ts(2%)</div><div class="stat-v" id="mTs">—</div><div class="stat-s">Spec ≤ 1.0 s</div></div>
+            <div class="stat-card"><div class="stat-k">Steady-State ess</div><div class="stat-v" id="mEss">—</div><div class="stat-s">Target ≈ 0</div></div>
+            <div class="stat-card"><div class="stat-k">Peak |u(t)|</div><div class="stat-v" id="mUmax">—</div><div class="stat-s">Rail ±12.0 V</div></div>
+            <div class="stat-card"><div class="stat-k">Max Deviation</div><div class="stat-v" id="mDev">—</div><div class="stat-s">R7 (-8 V Load)</div></div>
+            <div class="stat-card"><div class="stat-k">Recovery Time</div><div class="stat-v" id="mRec">—</div><div class="stat-s">R7 Within ±2%</div></div>
+          </div>
+        </section>
+
+        <!-- Active Code Viewer -->
+        <section class="panel">
+          <div class="panel-head">
+            <h3 id="codeTitle">Active ESP8266 Code — 5. Position Step (90°): PD + PI</h3>
+            <button class="ui-btn" id="btn-copy" style="padding:4px 12px;font-size:12px;">Copy Code</button>
+          </div>
+          <pre class="code-area" id="codeBox"></pre>
+          <div class="serial-log" id="serialLog">Ready. Connect ESP8266 via USB (Chrome/Edge) for live hardware sync, or click any button for real-time Digital Twin simulation.</div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ORIGINAL SCHEMATIC & TEAM MODALS -->
+  <div id="ov" aria-hidden="true">
+    <div id="ov-box" role="dialog" aria-modal="true">
+      <button id="ov-x" aria-label="Close">✕</button>
+      <div class="ov-view" id="v-schem">
+        <img class="ov-img" src="./test.png" alt="Schematic" onerror="this.style.display='none';this.nextElementSibling.style.display='block'" />
+        <div class="ov-miss">test.png not found — put it in the same folder as index.html</div>
+      </div>
+      <div class="ov-view" id="v-team">
+        <img class="ov-img" src="./test.jpg" alt="Team photo" onerror="this.style.display='none';this.nextElementSibling.style.display='block'" />
+        <div class="ov-miss">test.jpg not found — put it in the same folder as index.html</div>
+        <table class="team-table">
+          <caption>Team Members</caption>
+          <tbody>
+            <tr><td>1</td><td>Kareem Gamal - 241001592</td></tr>
+            <tr><td>2</td><td>Youssuf Moafi - 241001902</td></tr>
+            <tr><td>3</td><td>Eyad Elattar - 241000253</td></tr>
+            <tr><td>4</td><td>Mohamed Ahmed - 241001149</td></tr>
+            <tr><td>5</td><td>Yousef Elhalafawy - 241001203</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="./three.min.js"></script>
+  <script>
+  window.addEventListener('load', () => {
+    /* ========================================================================
+     * 1. EXACT ORIGINAL 3D SCENE + MOUNTED WHEEL WITH MARKER & 360° PROTRACTOR
+     * ======================================================================== */
+    const wrap = document.getElementById('wrap');
+    const W = wrap.clientWidth || 960, H = 480;
+    const scene = new THREE.Scene();
+    const cam = new THREE.PerspectiveCamera(40, W / H, 0.1, 200);
+    const rend = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    rend.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    rend.setSize(W, H);
+    rend.domElement.style.width = '100%';
+    rend.domElement.style.height = '100%';
+    wrap.appendChild(rend.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.78));
+    const dl = new THREE.DirectionalLight(0xffffff, 0.85);
+    dl.position.set(8, 20, 12);
+    scene.add(dl);
+
+    const g = new THREE.Group();
+    scene.add(g);
+
+    function box(w, h, d, c, x, y, z, r) {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color: c, roughness: r || 0.6, metalness: 0.1 })
+      );
+      m.position.set(x, y, z);
+      g.add(m);
+      return m;
+    }
+    function cyl(rt, len, c, x, y, z, m) {
+      const o = new THREE.Mesh(
+        new THREE.CylinderGeometry(rt, rt, len, 40),
+        new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, metalness: m || 0.3 })
+      );
+      o.rotation.z = Math.PI / 2;
+      o.position.set(x, y, z);
+      g.add(o);
+      return o;
+    }
+    function label(t, x, y, z) {
+      const c = document.createElement('canvas');
+      c.width = 320; c.height = 64;
+      const q = c.getContext('2d');
+      q.fillStyle = 'rgba(255,255,255,0.92)';
+      q.beginPath();
+      if (q.roundRect) q.roundRect(2, 6, 316, 52, 12); else q.rect(2, 6, 316, 52);
+      q.fill();
+      q.fillStyle = '#2c2c2a';
+      q.font = '500 26px sans-serif';
+      q.textAlign = 'center';
+      q.textBaseline = 'middle';
+      q.fillText(t, 160, 33);
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
+      s.scale.set(5.6, 1.12, 1);
+      s.position.set(x, y, z);
+      g.add(s);
+    }
+    function wire(p, col) {
+      const c = new THREE.CatmullRomCurve3(p.map(v => new THREE.Vector3(v[0], v[1], v[2])), false, 'centripetal');
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 90, 0.075, 8, false), new THREE.MeshStandardMaterial({ color: col, roughness: 0.5 })));
+      [p[0], p[p.length - 1]].forEach(v => {
+        const s = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 12), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.3 }));
+        s.position.set(v[0], v[1], v[2]);
+        g.add(s);
+      });
+    }
+
+    // Exact original components & coordinates
+    box(27.5, 0.4, 17, 0x8a969c, 0.7, 0, 0.5);
+    // NodeMCU ESP8266
+    box(4, 0.3, 8, 0x1b2a41, -7.5, 0.35, 1);
+    box(2.4, 0.14, 2.6, 0xc8ccd0, -7.5, 0.59, 0.6, 0.3);
+    box(2.6, 0.04, 1.6, 0xb08d3a, -7.5, 0.52, -1.9);
+    box(1.1, 0.45, 0.8, 0xc8ccd0, -7.5, 0.65, 5.1, 0.3);
+    box(0.3, 0.3, 7.2, 0x111111, -5.75, 0.65, 1);
+    box(0.3, 0.3, 7.2, 0x111111, -9.25, 0.65, 1);
+    // L298N Driver
+    box(4.2, 0.3, 4.2, 0xc0392b, 0, 0.35, -1.5);
+    box(1.8, 1.2, 1.6, 0x222222, 0.2, 1.1, -1.5);
+    [-0.6, -0.2, 0.2, 0.6, 1.0].forEach(o => box(0.12, 0.5, 1.6, 0x333333, o - 0.1, 1.95, -1.5));
+    box(0.3, 0.3, 2.2, 0x111111, -2.0, 0.65, -2.2);
+    box(0.9, 0.7, 1.4, 0x1f77d0, 1.7, 0.7, -2.5);
+    box(1.8, 0.7, 0.8, 0x1f77d0, 0.1, 0.7, -3.3);
+    // 12V Adapter
+    box(3, 1.2, 2, 0x1a1a1a, 0, 0.8, -6.3);
+    // Encoder Motor (original coordinates)
+    box(3.6, 0.4, 3.2, 0x555555, 7.5, 0.4, -2);
+    cyl(1.5, 4, 0xb0b4b8, 7.5, 1.9, -2, 0.7);
+    cyl(0.25, 1.9, 0x888888, 10.45, 1.9, -2, 0.9);
+    cyl(1.5, 0.15, 0x2e8b57, 5.4, 1.9, -2, 0.1);
+    cyl(0.7, 0.25, 0x111111, 5.2, 1.9, -2, 0.1);
+    box(0.5, 0.3, 2.2, 0xf1efe8, 5.3, 3.55, -2);
+
+    // === NEW: STATIONARY 360° PROTRACTOR RING AROUND SHAFT ===
+    const dialGroup = new THREE.Group();
+    dialGroup.position.set(10.35, 1.9, -2);
+    const dialRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.35, 2.75, 64),
+      new THREE.MeshBasicMaterial({ color: 0x2a2a2a, side: THREE.DoubleSide })
+    );
+    dialRing.rotation.y = Math.PI / 2;
+    dialGroup.add(dialRing);
+
+    for (let deg = 0; deg < 360; deg += 15) {
+      const major = (deg % 90 === 0);
+      const tick = new THREE.Mesh(
+        new THREE.BoxGeometry(0.05, major ? 0.42 : 0.20, major ? 0.11 : 0.05),
+        new THREE.MeshBasicMaterial({ color: deg === 0 ? 0xf5b342 : (major ? 0xffffff : 0x8a969c) })
+      );
+      const rad = THREE.MathUtils.degToRad(deg);
+      const rT = 2.55;
+      tick.position.set(0.03, Math.cos(rad) * rT, Math.sin(rad) * rT);
+      tick.rotation.x = rad;
+      dialGroup.add(tick);
+    }
+    g.add(dialGroup);
+
+    // Green Target Angle Pointer on Protractor
+    const targetPtrGroup = new THREE.Group();
+    targetPtrGroup.position.set(10.42, 1.9, -2);
+    const targetCone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, 0.55, 3),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e })
+    );
+    targetCone.position.set(0, 2.95, 0);
+    targetCone.rotation.z = Math.PI;
+    targetPtrGroup.add(targetCone);
+    g.add(targetPtrGroup);
+
+    // === NEW: ROTATING WHEEL MOUNTED ON MOTOR SHAFT WITH HIGH-VISIBILITY MARKER ===
+    const wheelGroup = new THREE.Group();
+    wheelGroup.position.set(11.0, 1.9, -2);
+
+    const tire = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.15, 2.15, 0.55, 48),
+      new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.85, metalness: 0.08 })
+    );
+    tire.rotation.z = Math.PI / 2;
+    wheelGroup.add(tire);
+
+    const rim = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.68, 1.68, 0.60, 36),
+      new THREE.MeshStandardMaterial({ color: 0xd0d4d8, roughness: 0.35, metalness: 0.65 })
+    );
+    rim.rotation.z = Math.PI / 2;
+    wheelGroup.add(rim);
+
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const spoke = new THREE.Mesh(
+        new THREE.BoxGeometry(0.64, 1.62, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0x444444, roughness: 0.4, metalness: 0.5 })
+      );
+      spoke.position.set(0, Math.cos(a) * 0.8, Math.sin(a) * 0.8);
+      spoke.rotation.x = a;
+      wheelGroup.add(spoke);
+    }
+
+    // HIGH-VISIBILITY RED MARKER STRIPE + GOLD ARROW TIP (starts at 0° = Top)
+    const markerBar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.70, 2.05, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0xE24B4A, emissive: 0x6b1111, roughness: 0.25 })
+    );
+    markerBar.position.set(0.03, 1.02, 0);
+    wheelGroup.add(markerBar);
+
+    const markerArrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.32, 0.58, 4),
+      new THREE.MeshStandardMaterial({ color: 0xf5b342, emissive: 0x8a5b00, roughness: 0.2 })
+    );
+    markerArrow.position.set(0.05, 2.05, 0);
+    wheelGroup.add(markerArrow);
+
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.42, 0.72, 24),
+      new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.3, metalness: 0.7 })
+    );
+    hub.rotation.z = Math.PI / 2;
+    wheelGroup.add(hub);
+
+    g.add(wheelGroup);
+
+    // Exact original labels
+    label('NodeMCU ESP8266', -7.5, 2.0, 6.4);
+    label('L298N driver', 0, 2.3, 2.6);
+    label('Encoder motor + Wheel', 8.8, 4.9, -2.0);
+    label('12V adapter', 0, 2.4, -6.3);
+
+    // Exact original color-coded wires
+    const purple = 0x7F77DD, red = 0xE24B4A, pink = 0xD4537E, amber = 0xEF9F27, gray = 0x9a9892, blue = 0x378ADD, blk = 0x111111;
+    const ex = -5.65, lx = -2.0;
+    wire([[ex, 0.65, -2.0], [-5.0, 1.1, -2.0], [-2.7, 1.1, -2.8], [lx, 0.65, -2.8]], purple);
+    wire([[ex, 0.65, -1.3], [-5.0, 1.3, -1.3], [-2.7, 1.3, -2.2], [lx, 0.65, -2.2]], purple);
+    wire([[ex, 0.65, -0.6], [-5.0, 1.5, -0.6], [-2.7, 1.5, -1.6], [lx, 0.65, -1.6]], purple);
+    wire([[1.7, 1.1, -2.8], [2.4, 2.2, -2.9], [4.2, 2.4, -3.0], [5.3, 3.75, -3.0]], red);
+    wire([[1.7, 1.1, -2.2], [2.4, 2.4, -2.4], [4.2, 2.7, -2.6], [5.3, 3.75, -2.6]], pink);
+    const enc = [[1.0, -2.2, 3.6, amber], [1.7, -1.8, 3.9, gray], [2.5, -1.4, 4.2, blue], [3.5, -1.0, 4.5, blk]];
+    enc.forEach(e => wire([[ex, 0.65, e[0]], [-5.0, e[2] - 0.4, e[0]], [-1, e[2], e[1]], [4.4, e[2], e[1]], [5.3, 3.75, e[1]]], e[3]));
+    wire([[-0.4, 0.9, -5.3], [-0.4, 1.0, -4.5], [-0.4, 1.1, -3.3]], blk);
+    wire([[0.6, 0.9, -5.3], [0.6, 1.0, -4.5], [0.6, 1.1, -3.3]], red);
+    wire([[-0.4, 1.1, -3.3], [-0.5, 1.5, -4.1], [-5.0, 1.2, -4.3], [ex, 0.65, -2.8]], blk);
+
+    const items = [
+      ['#7F77DD', 'D5/D6/D7 to ENA/IN1/IN2'],
+      ['#E24B4A', 'OUT1 to M1 / 12V / Wheel Marker'],
+      ['#D4537E', 'OUT2 to M2'],
+      ['#EF9F27', 'D1 to C1'],
+      ['#9a9892', 'D2 to C2'],
+      ['#378ADD', '3V3 to encoder VCC'],
+      ['#111111', 'Ground'],
+      ['#22c55e', 'Target Angle Pointer']
+    ];
+    document.getElementById('legend').innerHTML = items.map(i =>
+      `<span class="leg-item"><span class="leg-bar" style="background:${i[0]}"></span>${i[1]}</span>`
+    ).join('');
+
+    let th = 0.72, ph = 0.95, rad = 27, drag = false, lx0 = 0, ly0 = 0;
+    const tgt = new THREE.Vector3(1.2, 1.2, -0.5);
+    let currentWheelDeg = 0;
+    let currentTargetDeg = 90;
+
+    function upd() {
+      cam.position.set(
+        tgt.x + rad * Math.sin(ph) * Math.sin(th),
+        tgt.y + rad * Math.cos(ph),
+        tgt.z + rad * Math.sin(ph) * Math.cos(th)
+      );
+      cam.lookAt(tgt);
+      wheelGroup.rotation.x = THREE.MathUtils.degToRad(currentWheelDeg);
+      targetPtrGroup.rotation.x = THREE.MathUtils.degToRad(currentTargetDeg);
+      rend.render(scene, cam);
+    }
+
+    rend.domElement.addEventListener('pointerdown', e => {
+      drag = true; lx0 = e.clientX; ly0 = e.clientY;
+      wrap.style.cursor = 'grabbing';
+      rend.domElement.setPointerCapture(e.pointerId);
+    });
+    rend.domElement.addEventListener('pointermove', e => {
+      if (!drag) return;
+      th -= (e.clientX - lx0) * 0.008;
+      ph = Math.min(1.5, Math.max(0.15, ph - (e.clientY - ly0) * 0.008));
+      lx0 = e.clientX; ly0 = e.clientY;
+    });
+    rend.domElement.addEventListener('pointerup', () => { drag = false; wrap.style.cursor = 'grab'; });
+    document.getElementById('zoom').oninput = e => { rad = +e.target.value; };
+    document.getElementById('reset').onclick = () => { th = 0.72; ph = 0.95; rad = 27; document.getElementById('zoom').value = 27; };
+    window.addEventListener('resize', () => {
+      const nw = wrap.clientWidth || 960;
+      rend.setSize(nw, H);
+      cam.aspect = nw / H;
+      cam.updateProjectionMatrix();
+      drawPlots();
+    });
+    const auto = document.getElementById('auto');
+    (function loop() { if (auto.checked && !drag) th += 0.004; upd(); requestAnimationFrame(loop); })();
+
+    /* ========================================================================
+     * 2. ORIGINAL MODALS (Schematic + Team Members)
+     * ======================================================================== */
+    const ov = document.getElementById('ov');
+    const vS = document.getElementById('v-schem');
+    const vT = document.getElementById('v-team');
+    function openOv(v) {
+      vS.classList.remove('show'); vT.classList.remove('show');
+      v.classList.add('show'); ov.classList.add('open'); ov.setAttribute('aria-hidden', 'false');
+    }
+    function closeOv() { ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); }
+    document.getElementById('btn-schematic').onclick = () => openOv(vS);
+    document.getElementById('btn-team').onclick = () => openOv(vT);
+    document.getElementById('ov-x').onclick = closeOv;
+    ov.onclick = e => { if (e.target === ov) closeOv(); };
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOv(); });
+
+    /* ========================================================================
+     * 3. EXPERIMENTS, EXACT NONLINEAR MATLAB MODEL & CODE SNIPPETS
+     * ======================================================================== */
+    const P = {
+      K: 0.5636, tau: 0.0957,
+      Kp_s: 2.2, Ki_s: 23.0, Kp_p: 6.0, Kd_p: 0.25,
+      V_max: 12.0, w_max: 5.0, V_dz: 3.50, Ts: 0.02
+    };
+    P.K_nl = (P.K * 12.0) / (12.0 - P.V_dz);
+
+    const EXPERIMENTS = {
+      OPEN_LOOP: {
+        name: '1. Open-Loop Step (12 V)', cmd: 'RUN:OPEN_LOOP', duration: 4.0, isSpeed: true, yLabel: 'Speed ω (rad/s)',
+        code: `// R2: Open-Loop Step (12 V for 2.5 s, then 0 V spin-down)
+float uCmd = (t < 2.5f) ? 12.0f : 0.0f;
+applyMotorVoltage(uCmd);
+// Identified plant: G_speed(s) = 0.5636 / (0.0957s + 1), w_ss = 6.7639 rad/s`
+      },
+      SPEED_P: {
+        name: '2. Speed Control: P-Only (4.0 rad/s)', cmd: 'RUN:SPEED_P', duration: 3.0, isSpeed: true, yLabel: 'Speed ω (rad/s)',
+        code: `// R5/R6: Inner Speed Loop — P-Only (Kp_s = 2.2)
+const float wRef = 4.0f;
+float ew   = wRef - wFilt;
+float uCmd = constrain(2.2f * ew, -12.0f, 12.0f);
+applyMotorVoltage(uCmd);   // Expected ess ≈ +1.79 to +2.01 rad/s (~45-50%)`
+      },
+      SPEED_PI: {
+        name: '3. Speed Control: PI + Anti-Windup (4.0 rad/s)', cmd: 'RUN:SPEED_PI', duration: 3.0, isSpeed: true, yLabel: 'Speed ω (rad/s)',
+        code: `// R5/R6: Inner Speed Loop — PI + Conditional Anti-Windup
+const float wRef = 4.0f;
+float ew      = wRef - wFilt;
+float intCand = intErr + ew * dt;
+float uUnsat  = 2.2f * ew + 23.0f * intCand;
+float uSat    = constrain(uUnsat, -12.0f, 12.0f);
+if (!(fabs(uUnsat) >= 12.0f && (uUnsat * ew > 0))) intErr = intCand;
+applyMotorVoltage(uSat);   // Eliminates steady-state error (ess -> 0)`
+      },
+      POS_P: {
+        name: '4. Position Step (90°): P + PI Baseline', cmd: 'RUN:POS_P', duration: 3.0, isSpeed: false, yLabel: 'Angle θ (deg)',
+        code: `// R6: Outer P (Kp_p = 6.0) + Inner PI (Kp_s = 2.2, Ki_s = 23.0)
+float eTh  = radians(90.0f) - thetaRad;
+float wRef = constrain(6.0f * eTh, -5.0f, 5.0f);
+float ew   = wRef - wFilt;
+float intCand = intErr + ew * dt;
+float uUnsat  = 2.2f * ew + 23.0f * intCand;
+float uSat    = constrain(uUnsat, -12.0f, 12.0f);
+if (!(fabs(uUnsat) >= 12.0f && (uUnsat * ew > 0))) intErr = intCand;
+applyMotorVoltage(uSat);`
+      },
+      POS_PD: {
+        name: '5. Position Step (90°): PD + PI (Final)', cmd: 'RUN:POS_PD', duration: 3.0, isSpeed: false, yLabel: 'Angle θ (deg)',
+        code: `// R6: Final Cascade PD + PI (Kp_p = 6.0, Kd_p = 0.25)
+float eTh  = radians(90.0f) - thetaRad;
+float wRef = constrain(6.0f * eTh + 0.25f * (0.0f - wFilt), -5.0f, 5.0f);
+float ew   = wRef - wFilt;
+float intCand = intErr + ew * dt;
+float uUnsat  = 2.2f * ew + 23.0f * intCand;
+float uSat    = constrain(uUnsat, -12.0f, 12.0f);
+if (!(fabs(uUnsat) >= 12.0f && (uUnsat * ew > 0))) intErr = intCand;
+applyMotorVoltage(uSat);   // 0% overshoot, fast settling`
+      },
+      POS_RAMP: {
+        name: '6. Position Ramp (30°/s): PD + PI', cmd: 'RUN:POS_RAMP', duration: 5.0, isSpeed: false, yLabel: 'Angle θ (deg)',
+        code: `// R6: Constant-Velocity Ramp Tracking (30 deg/s for 5.0 s)
+float rRad  = radians(30.0f * t);
+float drRad = radians(30.0f);
+float wRef  = constrain(6.0f * (rRad - thetaRad) + 0.25f * (drRad - wFilt), -5.0f, 5.0f);
+// Inner PI speed loop with anti-windup -> theoretical ess_ramp = 5.00 deg`
+      },
+      POS_DIST: {
+        name: '7. Disturbance Rejection (-8 V Load)', cmd: 'RUN:POS_DIST', duration: 10.5, isSpeed: false, yLabel: 'Angle θ (deg)',
+        code: `// R7: Active Disturbance Rejection (-8 V load, t = 3.5 s to 7.5 s)
+float vDist = (t >= 3.5f && t <= 7.5f) ? -8.0f : 0.0f;
+float eTh   = radians(90.0f) - thetaRad;
+float wRef  = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
+applyMotorVoltage(constrain(uSat + vDist, -12.0f, 12.0f));`
+      },
+      CUSTOM_POS: {
+        name: 'Custom Azimuth Angle (PD + PI)', cmd: 'RUN:CUSTOM_POS:90', duration: 3.0, isSpeed: false, yLabel: 'Angle θ (deg)',
+        code: `// Quick Azimuth Go-To Command (Cascade PD + PI)
+float eTh  = radians(customTargetDeg) - thetaRad;
+float wRef = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
+// Drives wheel smoothly to target angle with 0% overshoot`
+      }
+    };
+
+    let activeExpKey = 'POS_PD', activeCustomAngle = 90;
+    let traceData = [], currentSimRef = [], simTimer = null;
+    let isHardwareConnected = false, serialPort = null, serialWriter = null, serialReader = null;
+
+    function computeNonlinear(expKey, customDeg = 90) {
+      const exp = EXPERIMENTS[expKey];
+      const dt = 0.001, steps = Math.round(exp.duration / dt), stride = Math.round(P.Ts / dt);
+      let th = 0, w = 0, intErr = 0, uCmd = 0;
+      const out = [];
+      for (let k = 0; k <= steps; k++) {
+        const t = k * dt;
+        let refVal = 0, vDist = 0;
+        if (k % stride === 0) {
+          if (expKey === 'OPEN_LOOP') { uCmd = (t < 2.5) ? 12.0 : 0.0; refVal = uCmd; }
+          else if (expKey === 'SPEED_P') { refVal = 4.0; uCmd = Math.max(-P.V_max, Math.min(P.V_max, P.Kp_s * (refVal - w))); }
+          else if (expKey === 'SPEED_PI') {
+            refVal = 4.0;
+            const ew = refVal - w, ic = intErr + ew * P.Ts, uu = P.Kp_s * ew + P.Ki_s * ic;
+            const us = Math.max(-P.V_max, Math.min(P.V_max, uu));
+            if (!(Math.abs(uu) >= P.V_max && Math.sign(uu) === Math.sign(ew))) intErr = ic;
+            uCmd = us;
+          } else {
+            const usePD = (expKey !== 'POS_P');
+            let rDeg = 90, drDeg = 0;
+            if (expKey === 'POS_RAMP') { rDeg = 30 * t; drDeg = 30; }
+            else if (expKey === 'CUSTOM_POS') { rDeg = customDeg; }
+            if (expKey === 'POS_DIST' && t >= 3.5 && t <= 7.5) vDist = -8.0;
+            refVal = rDeg;
+            const eTh = (rDeg * Math.PI / 180) - th;
+            let wRef = usePD ? (P.Kp_p * eTh + P.Kd_p * ((drDeg * Math.PI / 180) - w)) : (P.Kp_p * eTh);
+            wRef = Math.max(-P.w_max, Math.min(P.w_max, wRef));
+            const ew = wRef - w, ic = intErr + ew * P.Ts, uu = P.Kp_s * ew + P.Ki_s * ic;
+            const us = Math.max(-P.V_max, Math.min(P.V_max, uu));
+            if (!(Math.abs(uu) >= P.V_max && Math.sign(uu) === Math.sign(ew))) intErr = ic;
+            uCmd = us;
+          }
+          const deg = th * 180 / Math.PI;
+          out.push({ t, ref: refVal, y: exp.isSpeed ? w : deg, u: uCmd, dist: vDist, deg, w });
+        } else if (expKey === 'POS_DIST' && t >= 3.5 && t <= 7.5) {
+          vDist = -8.0;
+        }
+        const vAct = (Math.abs(uCmd) <= P.V_dz) ? 0 : (uCmd - Math.sign(uCmd) * P.V_dz);
+        const dw = (P.K_nl * (vAct + vDist * (P.K / P.K_nl)) - w) / P.tau;
+        w += dw * dt; th += w * dt;
+      }
+      return out;
+    }
+
+    /* ========================================================================
+     * 4. PLOTS & FINAL METRICS
+     * ======================================================================== */
+    function drawPlots() {
+      const exp = EXPERIMENTS[activeExpKey];
+      drawOne('plotResponse', exp.yLabel, exp.duration, p => p.y, p => p.ref, p => p.simY, false, exp.isSpeed);
+      drawOne('plotVoltage', 'Control Effort u(t) (V)', exp.duration, p => p.u, null, null, true, false);
+    }
+
+    function drawOne(id, title, tMax, getY, getRef, getSim, isVolt, isSpeed) {
+      const c = document.getElementById(id);
+      const dpr = window.devicePixelRatio || 1;
+      const cw = c.clientWidth || 380, ch = c.clientHeight || 205;
+      if (c.width !== cw * dpr || c.height !== ch * dpr) { c.width = cw * dpr; c.height = ch * dpr; }
+      const ctx = c.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+
+      const cs = getComputedStyle(document.documentElement);
+      const colGrid = cs.getPropertyValue('--border').trim() || 'rgba(128,128,128,0.18)';
+      const colTxt = cs.getPropertyValue('--text-secondary').trim() || '#9c9c9c';
+      const colTitle = cs.getPropertyValue('--text-primary').trim() || '#efefef';
+
+      const pad = { l: 46, r: 14, t: 24, b: 24 };
+      const pw = cw - pad.l - pad.r, ph = ch - pad.t - pad.b;
+
+      let yMin = isVolt ? -14 : (isSpeed ? -1 : -10);
+      let yMax = isVolt ? 14 : (isSpeed ? 8 : 115);
+      if (!isVolt && activeExpKey === 'POS_RAMP') { yMin = 0; yMax = 165; }
+      if (!isVolt && activeExpKey === 'CUSTOM_POS') {
+        yMin = Math.min(-15, activeCustomAngle - 20);
+        yMax = Math.max(110, activeCustomAngle + 25);
+      }
+      const xOf = t => pad.l + (t / tMax) * pw;
+      const yOf = y => pad.t + ph - ((y - yMin) / (yMax - yMin)) * ph;
+
+      if (activeExpKey === 'POS_DIST') {
+        ctx.fillStyle = 'rgba(226, 75, 74, 0.14)';
+        ctx.fillRect(xOf(3.5), pad.t, xOf(7.5) - xOf(3.5), ph);
+      }
+      if (isVolt) {
+        ctx.fillStyle = 'rgba(154, 152, 146, 0.14)';
+        ctx.fillRect(pad.l, yOf(3.5), pw, yOf(-3.5) - yOf(3.5));
+      }
+
+      ctx.strokeStyle = colGrid; ctx.lineWidth = 1;
+      ctx.font = '10.5px sans-serif'; ctx.fillStyle = colTxt;
+      for (let i = 0; i <= 4; i++) {
+        const yv = yMin + (i / 4) * (yMax - yMin), py = yOf(yv);
+        ctx.beginPath(); ctx.moveTo(pad.l, py); ctx.lineTo(cw - pad.r, py); ctx.stroke();
+        ctx.fillText(yv.toFixed(0), 6, py + 3);
+      }
+      for (let i = 0; i <= 5; i++) {
+        const tv = (i / 5) * tMax, px = xOf(tv);
+        ctx.beginPath(); ctx.moveTo(px, pad.t); ctx.lineTo(px, ch - pad.b); ctx.stroke();
+        ctx.fillText(tv.toFixed(1) + 's', px - 10, ch - 7);
+      }
+      ctx.fillStyle = colTitle; ctx.font = '600 11.5px sans-serif';
+      ctx.fillText(title, pad.l, 15);
+
+      if (isVolt) {
+        ctx.strokeStyle = 'rgba(226, 75, 74, 0.55)'; ctx.setLineDash([4, 4]);
+        [12, -12].forEach(v => { ctx.beginPath(); ctx.moveTo(pad.l, yOf(v)); ctx.lineTo(cw - pad.r, yOf(v)); ctx.stroke(); });
+        ctx.setLineDash([]);
+      }
+      if (traceData.length < 2) return;
+
+      if (getRef && activeExpKey !== 'OPEN_LOOP') {
+        ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        traceData.forEach((p, i) => { const x = xOf(p.t), y = yOf(getRef(p)); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+      if (getSim && isHardwareConnected) {
+        ctx.strokeStyle = '#f5b342'; ctx.lineWidth = 1.4; ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        traceData.forEach((p, i) => { if (p.simY === undefined) return; const x = xOf(p.t), y = yOf(getSim(p)); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.strokeStyle = isVolt ? '#f5b342' : '#378ADD'; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      traceData.forEach((p, i) => { const x = xOf(p.t), y = yOf(getY(p)); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.stroke();
+    }
+
+    function updateMetrics() {
+      if (traceData.length < 5) return;
+      const exp = EXPERIMENTS[activeExpKey];
+      document.getElementById('mUmax').textContent = Math.max(...traceData.map(p => Math.abs(p.u))).toFixed(2) + ' V';
+      document.getElementById('mDev').textContent = '—';
+      document.getElementById('mRec').textContent = '—';
+
+      if (activeExpKey === 'OPEN_LOOP') {
+        const s = traceData.filter(p => p.t >= 1.5 && p.t <= 2.4);
+        const wSS = s.reduce((a, b) => a + b.w, 0) / Math.max(1, s.length);
+        document.getElementById('mOS').textContent = 'N/A';
+        document.getElementById('mTs').textContent = 'τ ≈ 0.096 s';
+        document.getElementById('mEss').textContent = wSS.toFixed(2) + ' rad/s';
+        return;
+      }
+      if (activeExpKey === 'POS_RAMP') {
+        const tail = traceData.filter(p => p.t >= exp.duration - 1.5);
+        const essR = tail.reduce((a, b) => a + (b.ref - b.y), 0) / Math.max(1, tail.length);
+        document.getElementById('mOS').textContent = 'N/A';
+        document.getElementById('mTs').textContent = 'Ramp';
+        document.getElementById('mEss').textContent = essR.toFixed(2) + '°';
+        return;
+      }
+
+      const target = (activeExpKey === 'CUSTOM_POS') ? activeCustomAngle : (exp.isSpeed ? 4.0 : 90.0);
+      const absT = Math.max(1e-3, Math.abs(target));
+      const pts = (activeExpKey === 'POS_DIST') ? traceData.filter(p => p.t < 3.4) : traceData;
+      const peak = (target >= 0) ? Math.max(...pts.map(p => p.y)) : Math.min(...pts.map(p => p.y));
+      const os = (target >= 0) ? Math.max(0, (peak - target) / absT * 100) : Math.max(0, (target - peak) / absT * 100);
+      let ts = pts[pts.length - 1].t;
+      const band = 0.02 * absT;
+      for (let i = pts.length - 1; i >= 0; i--) {
+        if (Math.abs(pts[i].y - target) > band) { ts = pts[Math.min(i + 1, pts.length - 1)].t; break; }
+      }
+      const tail = pts.slice(-15);
+      const yEnd = tail.reduce((a, b) => a + b.y, 0) / tail.length;
+      const ess = target - yEnd;
+
+      document.getElementById('mOS').textContent = os.toFixed(2) + '%';
+      document.getElementById('mTs').textContent = ts.toFixed(3) + ' s';
+      document.getElementById('mEss').textContent = (ess >= 0 ? '+' : '') + ess.toFixed(2) + (exp.isSpeed ? ' rad/s' : '°');
+
+      if (activeExpKey === 'POS_DIST') {
+        const dp = traceData.filter(p => p.t >= 3.5 && p.t <= 7.5);
+        if (dp.length) {
+          const maxDev = Math.max(...dp.map(p => Math.abs(p.y - 90.0)));
+          let recT = 4.0;
+          for (let i = dp.length - 1; i >= 0; i--) {
+            if (Math.abs(dp[i].y - 90.0) > 1.8) { recT = dp[Math.min(i + 1, dp.length - 1)].t - 3.5; break; }
+          }
+          document.getElementById('mDev').textContent = maxDev.toFixed(2) + '°';
+          document.getElementById('mRec').textContent = Math.max(0, recT).toFixed(3) + ' s';
+        }
+      }
+    }
+
+    function updateHUD(t, deg, ref, w, u, isSpeed) {
+      document.getElementById('hudTime').textContent = t.toFixed(2) + ' s';
+      document.getElementById('hudAngle').textContent = deg.toFixed(1) + '°';
+      document.getElementById('hudTarget').textContent = isSpeed ? ref.toFixed(2) + ' rad/s' : ref.toFixed(1) + '°';
+      document.getElementById('hudSpeed').textContent = w.toFixed(2) + ' rad/s';
+      document.getElementById('hudVolt').textContent = (u >= 0 ? '+' : '') + u.toFixed(2) + ' V';
+    }
+
+    function logMsg(s) {
+      const el = document.getElementById('serialLog');
+      el.textContent += '\n' + s;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    /* ========================================================================
+     * 5. WEB SERIAL API (Live Hardware Sync) + DIGITAL TWIN RUNNER
+     * ======================================================================== */
+    async function connectUSB() {
+      if (!('serial' in navigator)) {
+        alert('Web Serial requires Google Chrome or Microsoft Edge on Desktop.');
+        return;
+      }
+      try {
+        serialPort = await navigator.serial.requestPort();
+        await serialPort.open({ baudRate: 115200 });
+        serialWriter = serialPort.writable.getWriter();
+        isHardwareConnected = true;
+        document.getElementById('connDot').classList.add('live');
+        document.getElementById('connLabel').textContent = 'ESP8266 Connected (Live HW)';
+        const btn = document.getElementById('btn-connect');
+        btn.textContent = 'ESP8266 Connected';
+        btn.classList.remove('primary'); btn.classList.add('connected');
+        logMsg('[USB] Connected to ESP8266 @ 115200 baud.');
+        readLoop();
+        sendSerial('PING');
+      } catch (e) {
+        logMsg('[USB] Cancelled/Error: ' + e.message);
+      }
+    }
+
+    async function sendSerial(txt) {
+      if (!serialWriter) return;
+      await serialWriter.write(new TextEncoder().encode(txt + '\n'));
+      logMsg('>> ' + txt);
+    }
+
+    async function readLoop() {
+      const dec = new TextDecoderStream();
+      serialPort.readable.pipeTo(dec.writable);
+      serialReader = dec.readable.getReader();
+      let buf = '';
+      try {
+        while (true) {
+          const { value, done } = await serialReader.read();
+          if (done) break;
+          buf += value;
+          const lines = buf.split('\n');
+          buf = lines.pop();
+          lines.forEach(l => onSerialLine(l.trim()));
+        }
+      } catch (e) {
+        isHardwareConnected = false;
+        document.getElementById('connDot').classList.remove('live');
+        document.getElementById('connLabel').textContent = 'Simulation Mode (No USB)';
+        const btn = document.getElementById('btn-connect');
+        btn.textContent = 'Connect ESP8266 (USB)';
+        btn.classList.remove('connected'); btn.classList.add('primary');
+        logMsg('[USB] Disconnected.');
+      }
+    }
+
+    function onSerialLine(line) {
+      if (!line) return;
+      if (line.startsWith('DATA,')) {
+        const a = line.split(',');
+        if (a.length < 7) return;
+        const t = +a[1], ref = +a[2], deg = +a[3], w = +a[4], u = +a[5], dist = +a[6];
+        const exp = EXPERIMENTS[activeExpKey];
+        const idx = Math.min(currentSimRef.length - 1, Math.round(t / P.Ts));
+        const simY = currentSimRef[idx] ? currentSimRef[idx].y : undefined;
+        traceData.push({ t, ref, y: exp.isSpeed ? w : deg, simY, u, dist, deg, w });
+        currentWheelDeg = deg;
+        if (!exp.isSpeed) currentTargetDeg = ref;
+        updateHUD(t, deg, ref, w, u, exp.isSpeed);
+        drawPlots();
+      } else if (line.startsWith('DONE,')) {
+        document.getElementById('runState').textContent = 'COMPLETED (HW)';
+        document.getElementById('metricsSource').textContent = 'Measured ESP8266 HW';
+        document.getElementById('statusNote').textContent = 'Hardware run finished. Final metrics computed directly from ESP8266 encoder telemetry.';
+        updateMetrics();
+        logMsg('<< ' + line);
+      } else {
+        logMsg('<< ' + line);
+      }
+    }
+
+    function runExperiment(expKey, customDeg = 90) {
+      if (simTimer) { clearInterval(simTimer); simTimer = null; }
+      activeExpKey = expKey;
+      activeCustomAngle = customDeg;
+      const exp = EXPERIMENTS[expKey];
+      const title = (expKey === 'CUSTOM_POS') ? `Custom Azimuth (${customDeg}°)` : exp.name;
+
+      document.querySelectorAll('.exp-btn').forEach(b => b.classList.toggle('active', b.dataset.exp === expKey));
+      document.getElementById('codeTitle').textContent = 'Active ESP8266 Code — ' + title;
+      document.getElementById('codeBox').textContent = exp.code;
+      document.getElementById('plotTitle').textContent = 'Live Response & Control Effort — ' + title;
+
+      traceData = [];
+      currentSimRef = computeNonlinear(expKey, customDeg);
+      if (!exp.isSpeed) currentTargetDeg = (expKey === 'CUSTOM_POS') ? customDeg : 90;
+
+      if (isHardwareConnected) {
+        document.getElementById('runState').textContent = 'RUNNING ON ESP8266';
+        document.getElementById('metricsSource').textContent = 'Live ESP8266 Stream...';
+        document.getElementById('statusNote').textContent = 'Running live on ESP8266 hardware! 3D wheel is synchronized in real time with the physical encoder.';
+        sendSerial((expKey === 'CUSTOM_POS') ? `RUN:CUSTOM_POS:${customDeg}` : exp.cmd);
+      } else {
+        document.getElementById('runState').textContent = 'SIMULATING';
+        document.getElementById('metricsSource').textContent = 'Nonlinear Digital Twin';
+        document.getElementById('statusNote').textContent = 'Running real-time Nonlinear MATLAB Digital Twin (connect ESP8266 via USB to drive physical hardware simultaneously).';
+        logMsg('[SIM] Started ' + title);
+        let i = 0;
+        simTimer = setInterval(() => {
+          if (i >= currentSimRef.length) {
+            clearInterval(simTimer); simTimer = null;
+            document.getElementById('runState').textContent = 'COMPLETED (SIM)';
+            updateMetrics();
+            logMsg('[SIM] Finished ' + title);
+            return;
+          }
+          const pt = currentSimRef[i++];
+          traceData.push(pt);
+          currentWheelDeg = pt.deg;
+          if (!exp.isSpeed) currentTargetDeg = pt.ref;
+          updateHUD(pt.t, pt.deg, pt.ref, pt.w, pt.u, exp.isSpeed);
+          drawPlots();
+        }, 20);
+      }
+    }
+
+    // Bind UI
+    document.getElementById('codeBox').textContent = EXPERIMENTS.POS_PD.code;
+    drawPlots();
+    document.querySelectorAll('.exp-btn').forEach(b => b.onclick = () => runExperiment(b.dataset.exp));
+    document.querySelectorAll('.angle-btn').forEach(b => b.onclick = () => runExperiment('CUSTOM_POS', +b.dataset.angle));
+    document.getElementById('btn-connect').onclick = connectUSB;
+    document.getElementById('btn-stop').onclick = () => {
+      if (simTimer) { clearInterval(simTimer); simTimer = null; }
+      document.getElementById('runState').textContent = 'STOPPED';
+      if (isHardwareConnected) sendSerial('STOP');
+      logMsg('[STOP] Motor halted.');
+    };
+    document.getElementById('btn-zero').onclick = () => {
+      currentWheelDeg = 0;
+      document.getElementById('hudAngle').textContent = '0.0°';
+      if (isHardwareConnected) sendSerial('ZERO');
+      logMsg('[ZERO] Encoder zeroed.');
+    };
+    document.getElementById('btn-copy').onclick = () => {
+      navigator.clipboard.writeText(document.getElementById('codeBox').textContent);
+      const b = document.getElementById('btn-copy');
+      b.textContent = 'Copied';
+      setTimeout(() => b.textContent = 'Copy Code', 1200);
+    };
+  });
+  </script>
+</body>
+</html>
