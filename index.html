@@ -1261,6 +1261,7 @@ float wRef = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
         if (connType === 'wifi') disconnectWiFi();
         serialPort = await navigator.serial.requestPort();
         await serialPort.open({ baudRate: 115200 });
+        try { await serialPort.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (_) {}
         serialWriter = serialPort.writable.getWriter();
         isHardwareConnected = true;
         connType = 'usb';
@@ -1271,7 +1272,7 @@ float wRef = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
         btn.classList.add('connected');
         logMsg('[USB] Connected to ESP8266 @ 115200 baud.');
         readLoop();
-        sendCommand('PING');
+        setTimeout(() => sendCommand('PING'), 350);
       } catch (e) {
         logMsg('[USB] Cancelled/Error: ' + e.message);
       }
@@ -1291,29 +1292,42 @@ float wRef = constrain(6.0f * eTh - 0.25f * wFilt, -5.0f, 5.0f);
     }
 
     async function readLoop() {
-      const dec = new TextDecoderStream();
-      serialPort.readable.pipeTo(dec.writable);
-      serialReader = dec.readable.getReader();
+      const decoder = new TextDecoder('utf-8', { fatal: false });
       let buf = '';
-      try {
-        while (true) {
-          const { value, done } = await serialReader.read();
-          if (done) break;
-          buf += value;
-          const lines = buf.split('\n');
-          buf = lines.pop();
-          lines.forEach(l => onSerialLine(l.trim()));
+      while (serialPort && serialPort.readable && connType === 'usb') {
+        serialReader = serialPort.readable.getReader();
+        try {
+          while (true) {
+            const { value, done } = await serialReader.read();
+            if (done) break;
+            if (value) {
+              buf += decoder.decode(value, { stream: true });
+              const lines = buf.split('\n');
+              buf = lines.pop();
+              lines.forEach(l => onSerialLine(l.trim()));
+            }
+          }
+        } catch (e) {
+          // Ignore transient FramingError/BreakError from ESP8266 74880-baud boot ROM
+          const msg = String(e && e.message || e);
+          if (msg.includes('Framing') || msg.includes('Break') || msg.includes('Parity') || msg.includes('overrun') || msg.includes('Overrun')) {
+            try { serialReader.releaseLock(); } catch (_) {}
+            continue;
+          }
+          logMsg('[USB] Read error: ' + msg);
+          break;
+        } finally {
+          try { serialReader.releaseLock(); } catch (_) {}
         }
-      } catch (e) {
-        isHardwareConnected = false;
-        connType = 'none';
-        document.getElementById('connDot').classList.remove('live');
-        document.getElementById('connLabel').textContent = 'Simulation Mode (Offline)';
-        const btn = document.getElementById('btn-connect');
-        btn.textContent = 'USB';
-        btn.classList.remove('connected');
-        logMsg('[USB] Disconnected.');
       }
+      isHardwareConnected = false;
+      connType = 'none';
+      document.getElementById('connDot').classList.remove('live');
+      document.getElementById('connLabel').textContent = 'Simulation Mode (Offline)';
+      const btn = document.getElementById('btn-connect');
+      btn.textContent = 'USB';
+      btn.classList.remove('connected');
+      logMsg('[USB] Disconnected.');
     }
 
     function onSerialLine(line) {
