@@ -842,8 +842,8 @@
         tgt.z + rad * Math.sin(ph) * Math.cos(th)
       );
       cam.lookAt(tgt);
-      wheelGroup.rotation.x = THREE.MathUtils.degToRad(currentWheelDeg);
-      targetPtrGroup.rotation.x = THREE.MathUtils.degToRad(currentTargetDeg);
+      wheelGroup.rotation.x = -THREE.MathUtils.degToRad(currentWheelDeg);
+      targetPtrGroup.rotation.x = -THREE.MathUtils.degToRad(currentTargetDeg);
       rend.render(scene, cam);
     }
 
